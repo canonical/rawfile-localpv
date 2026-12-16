@@ -1,0 +1,52 @@
+[tool.poetry]
+name = "rawfile"
+version = "0.16.0"
+description = "Dynamically deploy Stateful Persistent Node-Local Volumes & Filesystems for Kubernetes that is provisioned from RAW-device file loop mounted Local-Hostpath storage."
+authors = ["OpenEBS <openebs-team@googlegroups.com>"]
+license = "apache"
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = "^3.14"
+grpcio = "^1.80.0"
+protobuf = "^7.35"
+click = "^8.3.2"
+pyyaml = "^6.0.3"
+prometheus-client = ">=0.25,<0.27"
+loguru = ">=0.7.3,<0.9.0"
+cffi = "^2.0.0"
+lightkube = "^1.0.2"
+pydantic = "^2.13.0"
+pydantic-settings = "^2.13.1"
+requests = "^2.33.1"
+dnspython = "^2.8.0"
+tldextract = "^5.3.1"
+humanize = "^4.15.0"
+setproctitle = "^1.3.7"
+ipaddress = "^1.0.23"
+fastapi = ">=0.128,<0.166"
+uvicorn = ">=0.40,<0.55"
+uvloop = ">=0.21"
+
+[tool.poetry.scripts]
+rawfile = "rawfile.rawfile:cli"
+
+# Only needed to generate the protobuf/gRPC stubs; not shipped in the image.
+[tool.poetry.group.build.dependencies]
+grpcio-tools = "^1.80.0"
+
+[tool.poetry.group.test.dependencies]
+pytest = "^9.0.3"
+pytest-bdd = ">=8.1,<10.0"
+retrying = "^1.4.2"
+kubernetes = ">=35,<38"
+
+[tool.poetry.group.dev.dependencies]
+pre-commit = "^4.5.1"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff.lint]
+ignore = ["BLE001"]

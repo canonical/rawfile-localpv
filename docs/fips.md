@@ -1,81 +1,140 @@
-# Rawfile LocalPV FIPS compliance analysis
+# FIPS 140-3
 
-The following document summarizes the current state of [FIPS 140-3] compliance for Rawfile LocalPV, focusing on its cryptographic components and build requirements. This overview is intended to guide users and developers in understanding the compliance status and necessary steps for achieving FIPS mode operation.
+The rawfile-localpv image can run in FIPS 140-3 mode: it's built on Red Hat's Hummingbird FIPS Python image, where
+OpenSSL is the only cryptography provider and is FIPS-only by default. It's off by default in the Helm chart, as in
+previous releases (see [Enabling FIPS mode](#enabling-fips-mode)).
 
-> **Note:** As of now, pebble is not built in a FIPS-compliant way. This document will be updated once it is.
+> [!IMPORTANT]
+> OpenEBS doesn't run any FIPS 140-3 validation itself, and rawfile-localpv isn't a validated module. We only aim to use
+> FIPS approved algorithms, from modules validated by their vendors (CMVP certificates) where possible.
+>
+> **Whether that meets your own compliance requirements is for you/your organization to assess.**
+>
+> The only image OpenEBS builds for FIPS is its own rawfile-localpv. The other images the chart deploys, the Kubernetes
+> CSI sidecars (`csi-provisioner`, `csi-resizer`, `csi-snapshotter`, `snapshot-controller` and
+> `csi-node-driver-registrar` from `registry.k8s.io/sig-storage`), and any other external dependencies aren't covered:
+> their FIPS compliance is the responsibility of you/your organization.
 
-## Abbreviations
+## Cryptographic module
 
-This document uses a set of abbreviations which are explained below:
+| Module | Used by | Version | CMVP certificate |
+|---|---|---|---|
+| Red Hat Enterprise Linux 9 - OpenSSL FIPS Provider | all of rawfile-localpv's cryptography | `3.0.7-395c1a240fbfffd8` (Hummingbird `openssl-fips-provider-so-3.0.7-1.1.hum1`) | [#5573](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5573) |
 
-- **Federal Information Processing Standards (FIPS)**: A set of standards for cryptographic modules published by the U.S. government.
+- The image pins this validated build of the RHEL 9 OpenSSL FIPS provider. The Hummingbird runtime image ships a later
+  build, `3.0.7-1.4.hum1` (module `3.0.7-cda111b5812c30d4`), which Red Hat rebuilt to fix CVE-2026-31790 and submitted
+  to NIST, but which isn't validated yet. The validated build doesn't have that fix (rated Moderate by Red Hat).
+- OpenSSL itself is 3.5.9: in FIPS mode, all approved algorithms come from the FIPS provider.
 
-## FIPS Compliance Status
+A module version doesn't contain its CMVP certificate number: NIST assigns it after the module is frozen, and it can
+change (#5573 was formerly #4857). The status above is maintained by hand from
+[NIST's CMVP](https://csrc.nist.gov/projects/cryptographic-module-validation-program) and
+[Red Hat's FIPS compliance page](https://access.redhat.com/compliance/fips).
 
-Python normally links against the OpenSSL library provided by its execution environment 
-(for example, a ROCK). In a FIPS-enabled environment, any cryptographic operations that rely 
-on this OpenSSL library are automatically FIPS-compliant. However, Python also includes 
-certain **built-in** (not relying on OpenSSL) hashing algorithms—such as MD5—that are 
-**not** FIPS-compliant. Compiling Python with the `--without-builtin-hashlib-hashes` option 
-removes these non-compliant built-ins.
+## How FIPS mode is enforced
 
-Rawfile LocalPV does not use any of Python’s non-FIPS-compliant built-in hashing algorithms, 
-and the ROCK includes a FIPS-compliant OpenSSL library. Therefore, Rawfile LocalPV is 
-FIPS-compliant.
+- Hummingbird's `/etc/pki/tls/openssl.d/fips-provider-enable.cnf` activates only the FIPS (and base) providers, with
+  `default_properties = fips=yes`, and the crypto policy is `FIPS`. Non-approved algorithms can't be used, even when
+  asked for explicitly.
+- Python's `ssl` and `hashlib` use the image's OpenSSL: e.g. `hashlib.md5()` and `hashlib.blake2b()` fail, while
+  SHA-2 and SHA-3 work. rawfile only uses MD5 for task IDs, marked `usedforsecurity=False`, which FIPS allows.
+- gRPC's PyPI wheels bundle BoringSSL, which isn't validated and ignores OpenSSL's config, so the image builds `grpcio`
+  from source against the image's OpenSSL instead.
+- The image build fails if `grpcio` isn't linked against the image's OpenSSL, if MD5 is usable for security, or if
+  `openssl-fips-test` fails.
 
-In order to confirm Python is referencing the host's OpenSSL, you can run the following command:
+## Self-tests
 
-```bash
-python3 -c 'import _ssl; print(_ssl.__file__)'
+As FIPS 140-3 requires of a validated module, the OpenSSL FIPS provider tests itself:
+
+- When a process loads it, it checks its own integrity (an HMAC-SHA256 of `fips.so`) and runs known-answer tests of its
+  algorithms. If either fails, the provider doesn't load and no cryptography is available, so rawfile-localpv can't
+  make TLS connections.
+- While running, it tests every key pair it generates (pairwise consistency) and continuously health-tests its random
+  number generator.
+
+Red Hat's build embeds the integrity checksum in `fips.so` and has no `fipsmodule.cnf`, so unlike upstream OpenSSL the
+self-tests run every time the provider is loaded, rather than once at install time.
+
+The self-tests only run in FIPS mode: with `security.fips.enabled=false` the FIPS provider isn't loaded, unless the
+host is in FIPS mode (see [Hosts in FIPS mode](#hosts-in-fips-mode)).
+
+## Enabling FIPS mode
+
+Set it in the Helm chart:
+
+```console
+helm install rawfile-localpv rawfile-localpv/rawfile-localpv -n openebs --create-namespace \
+  --set security.fips.enabled=true
 ```
 
-You will see something like `/usr/lib/python3.13/lib-dynload/_ssl.cpython-313-x86_64-linux-gnu.so`. Run `ldd` and look for `libssl.so` and `libcrypto.so`:
+`security.fips.enabled` sets `OPENSSL_CONF` on the rawfile-localpv containers:
 
-```bash
-ldd /usr/lib/python3.13/lib-dynload/_ssl.cpython-313-x86_64-linux-gnu.so | grep -E 'libssl|libcrypto'
-```
+| Value | Default | Effect |
+|---|---|---|
+| `security.fips.enabled` | `false` | `true`: `OPENSSL_CONF=/etc/pki/tls/openssl.cnf`, the image's FIPS-only default config. `false`: `OPENSSL_CONF=/etc/pki/tls/openssl-no-fips.cnf`, the same config without the `openssl.d` include that enables the FIPS provider, so OpenSSL uses its default provider. |
+| `global.security.fips.enabled` | unset | Takes precedence over `security.fips.enabled` when set, e.g. by an umbrella chart. |
 
-You should see something like:
+With FIPS mode off, the `FIPS` crypto policy still applies to TLS (its protocol versions and cipher suites), as it's
+part of both configs.
 
-```
-libssl.so.3 => /lib/x86_64-linux-gnu/libssl.so.3 (0x000075b68a51f000)
-libcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3 (0x000075b689e00000)
-```
+### Hosts in FIPS mode
 
-**NOTE**: This ROCK is bundled with a FIPS-validated OpenSSL library which is 
-described in the ROCK manifest (see [this discourse post]).
-```yaml
+Red Hat's OpenSSL switches to FIPS mode when the kernel is in FIPS mode (`/proc/sys/crypto/fips_enabled` is `1`),
+whatever its config. So on a FIPS-mode host, rawfile-localpv runs in FIPS mode even with `security.fips.enabled=false`.
+Set it to `true` there so the chart reflects that.
+
+## Where cryptography is used
+
+| Connection | Encryption |
+|---|---|
+| rawfile to the Kubernetes API server (lightkube) | TLS, with the FIPS crypto policy's protocol versions and cipher suites |
+| Analytics to Google Analytics, when enabled | TLS, with the FIPS crypto policy's protocol versions and cipher suites |
+| CSI calls from kubelet and the sidecars | none: local unix socket |
+| rawfile's node-to-node gRPC (internal port) | none: plaintext, authenticated by a shared token sent as gRPC metadata |
+| rawfile's API server (uvicorn) | none: plaintext HTTP |
+
+So only the TLS connections use cryptography, which FIPS mode restricts to the FIPS provider. The internal gRPC and
+API server traffic isn't encrypted, whether in FIPS mode or not.
+
+## Checking FIPS mode
+
+In a running pod, Python reports OpenSSL's version, and with `security.fips.enabled=true` a non-approved algorithm
+fails:
+
+```console
+$ kubectl exec -n openebs <rawfile-node-pod> -c csi-driver -- python -c \
+    'import hashlib, ssl; print(ssl.OPENSSL_VERSION); hashlib.md5(b"x")'
+OpenSSL 3.5.9 29 Sep 2026
 ...
-parts:
-  openssl:
-    plugin: nil
-    stage-packages:
-      - openssl-fips-module-3
-      - openssl
+_hashlib.UnsupportedDigestmodError: [digital envelope routines] unsupported
+```
+
+Without FIPS mode, the same command exits without an error.
+
+The image also ships Chainguard's [openssl-fips-test](https://github.com/chainguard-sandbox/openssl-fips-test), which
+checks that the FIPS provider is available, used by default and blocks non-approved algorithms, and reports the
+provider's version and certificate:
+
+```console
+$ kubectl exec -n openebs <rawfile-node-pod> -c csi-driver -- openssl-fips-test
 ...
+FIPS cryptographic module provider details (fips.so):
+	name:     	Red Hat Enterprise Linux 9 - OpenSSL FIPS Provider
+	version:  	3.0.7-395c1a240fbfffd8
+	build:    	3.0.7-395c1a240fbfffd8
+
+Locate applicable certificate(s) at: CMVP #5573
 ```
 
-### Required Build Modifications
+It uses the OpenSSL config the pod runs with, so it only passes with `security.fips.enabled=true`.
 
-To build Rawfile LocalPV in FIPS-compliant mode:
+CI also runs Red Hat's container certification checks (preflight) on the image, which don't check FIPS.
 
-**Prerequisites**:
+## Updating the module
 
-- a `rockcraft` version that allows building with Ubuntu Pro services (refer to [this discourse post]).
-
-**Building the Image**:
-
-Use the following command to build the image:
-
-```bash
-sudo rockcraft pack --pro=fips-updates
-```
-
-### Future work
-
-* Using a custom Python build without the built-in hashes, and possibly linked to a static FIPS-compliant OpenSSL. 
-
-<!-- LINKS -->
-
-[FIPS 140-3]: https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.140-3.pdf
-[this discourse post]: https://discourse.ubuntu.com/t/build-rocks-with-ubuntu-pro-services/57578
+The FIPS provider is pinned to `openssl-fips-provider-3.0.7-1.1.hum1` in [Dockerfile](../Dockerfile)'s rootfs
+install. The Hummingbird images it's installed into are pinned by digest in [Dockerfile](../Dockerfile) and
+[Dockerfile.base](../Dockerfile.base), and bumped together by Dependabot. When Red Hat's
+[FIPS compliance page](https://access.redhat.com/compliance/fips) lists a newer validated module, move the pin to the
+Hummingbird build carrying it, and update this document.

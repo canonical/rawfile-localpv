@@ -109,5 +109,20 @@ dmypy.json
 
 # End of https://www.gitignore.io/api/python
 
+/*.qcow2
+
+.ci/e2e-test/e2e.test
+.ci/e2e-test/ginkgo
+.ci/e2e-test/ssh_id
+.ci/kind
+
+/deploy/helm/rawfile-localpv/Chart.lock
+
+pytest.log
+report.xml
+
+openapi.json
+rawfile/_fallocate*
+/.vscode
 
 *.rock
