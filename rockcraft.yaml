@@ -12,6 +12,11 @@ platforms:
   amd64:
   arm64:
 
+environment:
+  PEBBLE_VERBOSE: "1"
+  PYTHONUNBUFFERED: "1"
+  PROVISIONER_VERSION: "0.16.0"
+
 entrypoint-service: rawfile
 services:
   rawfile:
@@ -20,9 +25,6 @@ services:
     startup: enabled
     on-success: shutdown
     on-failure: shutdown
-    environment:
-      PYTHONUNBUFFERED: "1"
-      PROVISIONER_VERSION: "0.16.0"
     working-dir: /rawfile
 
 parts:
@@ -77,7 +79,7 @@ parts:
       cp -a "${CRAFT_PART_INSTALL}/bin/." "${CRAFT_PART_INSTALL}/usr/bin/"
       rm -rf "${CRAFT_PART_INSTALL}/bin"
       cp -a "${CRAFT_PART_INSTALL}/lib/." "${CRAFT_PART_INSTALL}/usr/lib/"
-      rm -rf "${CRAFT_PART_INSTALL}/lib"
+      rm -rf "${CRAFT_PART_INSTALL}/lib" "${CRAFT_PART_INSTALL}/include"
       rm -f "${CRAFT_PART_INSTALL}/lib64"
   rawfile:
     after: [rawfile-deps]
@@ -116,16 +118,23 @@ parts:
       python3 utils/fallocate/build.py
       rm -rf _fallocate.c _fallocate.o build
       find "${CRAFT_PART_INSTALL}/rawfile" -name '__pycache__' -type d -exec rm -rf {} +
-  # Adapted from canonical/csi-rocks/csi-snapshotter/8.6.0/rockcraft.yaml:
-  # creates top-level usrmerge symlinks in base: bare on Ubuntu 24.04 if absent.
+  # Merge pre-usrmerge top-level dirs from stage-packages (e.g. btrfs-progs,
+  # xfsprogs) into usr/* and restore usrmerge symlinks in base: bare.
   usr-merge:
     plugin: nil
     after: [openssl, runtime-deps, rawfile]
     override-prime: |
+      set -eu
       craftctl default
-      [ -e "${CRAFT_PRIME}/bin" ] || ln -s usr/bin "${CRAFT_PRIME}/bin"
-      [ -e "${CRAFT_PRIME}/sbin" ] || ln -s usr/sbin "${CRAFT_PRIME}/sbin"
-      [ -e "${CRAFT_PRIME}/lib" ] || ln -s usr/lib "${CRAFT_PRIME}/lib"
+      for dir in bin sbin lib; do
+        if [ -d "${CRAFT_PRIME}/${dir}" ] && [ ! -L "${CRAFT_PRIME}/${dir}" ]; then
+          rm -f "${CRAFT_PRIME}/${dir}/${dir}"
+          mkdir -p "${CRAFT_PRIME}/usr/${dir}"
+          cp -a "${CRAFT_PRIME}/${dir}/." "${CRAFT_PRIME}/usr/${dir}/"
+          rm -rf "${CRAFT_PRIME}/${dir}"
+        fi
+        [ -L "${CRAFT_PRIME}/${dir}" ] || ln -s "usr/${dir}" "${CRAFT_PRIME}/${dir}"
+      done
       if [ "${CRAFT_ARCH_BUILD_FOR}" = "amd64" ]; then
-        [ -e "${CRAFT_PRIME}/lib64" ] || ln -s usr/lib64 "${CRAFT_PRIME}/lib64"
+        [ -L "${CRAFT_PRIME}/lib64" ] || ln -s usr/lib64 "${CRAFT_PRIME}/lib64"
       fi

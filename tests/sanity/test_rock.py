@@ -56,8 +56,8 @@ def test_entrypoint_starts_driver_with_required_env(image_version, container_arg
         env=REQUIRED_STARTUP_ENV,
     )
     output = f"{process.stdout}\n{process.stderr}"
-    # Pebble exits 10 on service failure when on-failure: shutdown is set.
-    assert process.returncode == 10, output
+    # Pebble exits 10 on post-startup failure, or 1 if failure aborts startup.
+    assert process.returncode in (1, 10), output
     assert "lightkube.core.exceptions.ConfigError" in output
     assert "Configuration file" in output
     assert "not found" in output
@@ -70,7 +70,7 @@ def test_entrypoint_validates_required_env_vars(image_version):
     )
     process = _run_entrypoint(rock.image)
     output = f"{process.stdout}\n{process.stderr}"
-    assert process.returncode == 10, output
+    assert process.returncode in (1, 10), output
     assert "ValidationError" in output
     assert "namespace" in output
 
@@ -93,7 +93,7 @@ def test_runtime_dependencies_and_extensions(image_version):
     py_proc = docker_util.run_in_docker(
         rock.image,
         ["python3", "-c", py_check],
-        docker_args=["-w", "/rawfile"],
+        docker_args=["-w", "/rawfile", "-e", "NAMESPACE=sanity-test"],
     )
     assert "OpenSSL 3." in py_proc.stdout
 
