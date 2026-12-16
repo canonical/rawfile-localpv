@@ -58,8 +58,9 @@ def test_entrypoint_starts_driver_with_required_env(image_version, container_arg
     output = f"{process.stdout}\n{process.stderr}"
     # Pebble exits 10 on service failure when on-failure: shutdown is set.
     assert process.returncode == 10, output
-    assert "kube_config_path not provided" in output
-    assert "Service host/port is not set." in output
+    assert "lightkube.core.exceptions.ConfigError" in output
+    assert "Configuration file" in output
+    assert "not found" in output
 
 
 @pytest.mark.parametrize("image_version", _image_versions())

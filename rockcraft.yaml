@@ -70,7 +70,9 @@ parts:
       # with Ubuntu 24.04 usrmerge symlinks from base-files and usr-merge.
       rm -f "${CRAFT_PART_INSTALL}/bin/python" \
             "${CRAFT_PART_INSTALL}/bin/python3" \
-            "${CRAFT_PART_INSTALL}/bin/python3.12"
+            "${CRAFT_PART_INSTALL}/bin/python3.12" \
+            "${CRAFT_PART_INSTALL}/bin/pip"* \
+            "${CRAFT_PART_INSTALL}/bin/activate"*
       mkdir -p "${CRAFT_PART_INSTALL}/usr/bin" "${CRAFT_PART_INSTALL}/usr/lib"
       cp -a "${CRAFT_PART_INSTALL}/bin/." "${CRAFT_PART_INSTALL}/usr/bin/"
       rm -rf "${CRAFT_PART_INSTALL}/bin"
@@ -85,15 +87,15 @@ parts:
       - build-essential
       - python3-dev
       - python3-pip
+      - python3-setuptools
     override-build: |-
       set -eu
       mkdir -p "${CRAFT_PART_INSTALL}/rawfile"
       cp -a . "${CRAFT_PART_INSTALL}/rawfile/"
       rm -rf "${CRAFT_PART_INSTALL}/rawfile/tests"
-      # grpcio-tools is upstream's own [tool.poetry.group.build.dependencies]
-      # member (not shipped in their image either): install it into a
-      # throwaway build-only directory, never into CRAFT_PART_INSTALL.
-      pip install --target "${CRAFT_PART_BUILD}/grpc-tools" "grpcio-tools==1.85.3"
+      # Build-only protobuf codegen dependency; keep outside CRAFT_PART_INSTALL.
+      /usr/bin/python3 -m pip install --no-cache-dir --no-deps --break-system-packages \
+        --target "${CRAFT_PART_BUILD}/grpc-tools" "grpcio-tools==1.85.3"
       export PYTHONPATH="${CRAFT_PART_BUILD}/grpc-tools:${CRAFT_STAGE}/usr/lib/python3.12/site-packages"
       cd "${CRAFT_PART_INSTALL}/rawfile"
       python3 -m grpc_tools.protoc \
