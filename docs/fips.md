@@ -12,7 +12,7 @@ This document summarizes the [FIPS 140-3] compliance status of the Rawfile Local
 
 The rock builds on `ubuntu@24.04` (`noble`) and stages Ubuntu Pro's `openssl-fips-module-3` and `openssl` packages (OpenSSL 3.0.13, NIST `#5115`). Python 3.12's `_ssl` extension links dynamically against this FIPS-validated `libssl.so.3` and `libcrypto.so.3`, covering Kubernetes API TLS traffic.
 
-Rawfile LocalPV computes MD5 digests in `rawfile/utils/task_manager.py` (`TaskManager.hash_task_info`) purely as deterministic non-cryptographic task identifiers. That call sets `usedforsecurity=False` (cherry-picked from upstream `a3184aa8`) so it continues to run under OpenSSL 3 FIPS mode without raising `ValueError`. No other non-FIPS built-in hashes are used.
+Rawfile LocalPV computes MD5 digests in `rawfile/utils/task_manager.py` (`TaskManager.hash_task_info`) purely as deterministic non-cryptographic task identifiers. That call sets `usedforsecurity=False` (shipped in upstream `v0.16.0`, commit `a3184aa8`) so it continues to run under OpenSSL 3 FIPS mode without raising `ValueError`. No other non-FIPS built-in hashes are used.
 
 To verify that Python links to the rock's OpenSSL shared libraries, run inside the container:
 
