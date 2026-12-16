@@ -28,16 +28,12 @@ jobs:
       - name: Install Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Install Python dependencies
         run: |
           # pylint and flake8 are required by TICSQServer.
           pip install pylint flake8
-
-          sudo apt install -y libbtrfsutil-dev
-          pip wheel -w wheels/ "https://github.com/kdave/btrfs-progs/archive/refs/tags/v6.3.2.tar.gz#egg=btrfsutil&subdirectory=libbtrfsutil/python"
-          pip install wheels/*
           pip install -r requirements.txt
 
       - name: Install Go
