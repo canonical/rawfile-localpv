@@ -1,5 +1,5 @@
 > [!WARNING]
-> This is Canonical's fork of [openebs/rawfile-localpv](https://github.com/openebs/rawfile-localpv) at 0.8.0. We only keep it as the source for the 0.8.3 rawfile-localpv rock (and its `rawfile-csi` chart) that Canonical Kubernetes releases up to 1.37 still ship. The rock itself is built in [canonical/rawfile-localpv-rock](https://github.com/canonical/rawfile-localpv-rock), next to the rocks for newer versions.
+> This is Canonical's fork of [openebs/rawfile-localpv](https://github.com/openebs/rawfile-localpv) at 0.8.0. We only keep it as the source for the 0.8.3 rawfile-localpv rock that Canonical Kubernetes releases up to 1.37 still ship. The rock itself is built in [canonical/rawfile-localpv-rock](https://github.com/canonical/rawfile-localpv-rock), next to the rocks for newer versions. Those releases bundle the patched `rawfile-csi` chart from `deploy/charts` as a tarball in k8s-snap, so we don't publish it from here anymore.
 >
 > We forked it because upstream stalled at 0.8.0 and its chart needed patches (sidecar images, storage path, pull policy, StorageClass). Upstream has since covered all of them, and newer rocks build straight from upstream, so please don't start new work here. Fixes for the 0.8.3 rock still land here, followed by a bump of the pinned commit in `0.8.3/rockcraft.yaml` in canonical/rawfile-localpv-rock.
 
